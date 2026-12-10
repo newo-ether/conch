@@ -171,31 +171,161 @@ function Retry-Command {
 }
 
 # ============================================================================
-# Output helpers
+# Output helpers (unified rail TUI, pure ASCII source for PS 5.1)
 # ============================================================================
 
+$Script:UiAnsi = $false
+try {
+    $uiRedirected = [Console]::IsOutputRedirected
+} catch {
+    $uiRedirected = $false
+}
+$uiHasVt = [bool]($Host.UI -and $Host.UI.PSObject.Properties['SupportsVirtualTerminal'] -and $Host.UI.SupportsVirtualTerminal)
+$Script:UiAnsi = (-not $uiRedirected) -and (
+    $uiHasVt -or [bool]$env:WT_SESSION -or [bool]$env:ConEmuANSI -or ([string]$env:TERM -match 'xterm|vt100|ansi')
+)
+
+$Esc       = [char]27
+$Reset     = if ($Script:UiAnsi) { "$Esc[0m" } else { "" }
+$Bold      = if ($Script:UiAnsi) { "$Esc[1m" } else { "" }
+$Dim       = if ($Script:UiAnsi) { "$Esc[90m" } else { "" }
+$Cyan      = if ($Script:UiAnsi) { "$Esc[36m" } else { "" }
+$BrightCyn = if ($Script:UiAnsi) { "$Esc[96m" } else { "" }
+$Green     = if ($Script:UiAnsi) { "$Esc[92m" } else { "" }
+$Yellow    = if ($Script:UiAnsi) { "$Esc[93m" } else { "" }
+$Red       = if ($Script:UiAnsi) { "$Esc[91m" } else { "" }
+$White     = if ($Script:UiAnsi) { "$Esc[97m" } else { "" }
+
+$UiWidth   = 48
+$UiTL      = if ($Script:UiAnsi) { [string][char]0x256D } else { "+" }
+$UiBL      = if ($Script:UiAnsi) { [string][char]0x2570 } else { "+" }
+$UiH       = if ($Script:UiAnsi) { [string][char]0x2500 } else { "-" }
+$UiV       = if ($Script:UiAnsi) { [string][char]0x2502 } else { "|" }
+$UiBrand   = if ($Script:UiAnsi) { [string][char]0x25C6 } else { "*" }
+$UiDot     = if ($Script:UiAnsi) { [string][char]0x25CF } else { "*" }
+$UiOk      = if ($Script:UiAnsi) { [string][char]0x2713 } else { "+" }
+$UiInfo    = if ($Script:UiAnsi) { [string][char]0x25B8 } else { ">" }
+$UiWarn    = "!"
+$UiErr     = if ($Script:UiAnsi) { [string][char]0x2717 } else { "x" }
+$UiMid     = if ($Script:UiAnsi) { [string][char]0x00B7 } else { "-" }
+$Script:UiStepStarted = $false
+
 function Write-Banner {
-    $boxW = 46  # internal width between box borders
-    $t1 = "Conch Shell Server"
-    $t2 = "Windows Installer"
+    $title = "Conch"
+    $sub   = "Shell Server"
+    $meta  = if ($Uninstall) { "Windows Uninstaller" } else { "Windows Installer" }
+    $tail  = $UiH * [Math]::Max(4, $UiWidth - 7 - $title.Length)
+    $bot   = $UiH * ($UiWidth - 1)
     Write-Host ""
-    Write-Host "  +----------------------------------------------+" -ForegroundColor Cyan
-    Write-Host ("  |          {0}{1}|" -f $t1, (' ' * ($boxW - 10 - $t1.Length))) -ForegroundColor Cyan
-    Write-Host ("  |          {0}{1}|" -f $t2, (' ' * ($boxW - 10 - $t2.Length))) -ForegroundColor Cyan
-    Write-Host "  +----------------------------------------------+" -ForegroundColor Cyan
+    if ($Script:UiAnsi) {
+        Write-Host ("  {0}{1}{2}{2} {3}{4} {5}{6} {0}{7}{8}" -f $Dim, $UiTL, $UiH, $BrightCyn, $UiBrand, ($Bold + $White), $title, $tail, $Reset)
+        Write-Host ("  {0}{1}{2}  {3} {0}{4} {5}{2}" -f $Dim, $UiV, $Reset, $sub, $UiMid, $meta)
+        Write-Host ("  {0}{1}{2}{3}" -f $Dim, $UiBL, $bot, $Reset)
+    } else {
+        Write-Host ("  {0}{1}{1} {2} {3} {4}" -f $UiTL, $UiH, $UiBrand, $title, $tail) -ForegroundColor Cyan
+        Write-Host ("  {0}  {1} - {2}" -f $UiV, $sub, $meta)
+        Write-Host ("  {0}{1}" -f $UiBL, $bot) -ForegroundColor DarkGray
+    }
     Write-Host ""
 }
 
 function Write-Step {
     param([string]$Current, [string]$Total, [string]$Text)
-    Write-Host "  [$Current/$Total] " -ForegroundColor Cyan -NoNewline
-    Write-Host $Text
+    if ($Script:UiStepStarted) {
+        if ($Script:UiAnsi) {
+            Write-Host ("  {0}{1}{2}" -f $Dim, $UiV, $Reset)
+        } else {
+            Write-Host ("  {0}" -f $UiV) -ForegroundColor DarkGray
+        }
+    }
+    $Script:UiStepStarted = $true
+    if ($Script:UiAnsi) {
+        Write-Host ("  {0}{1}{2} {3}[{4}/{5}]{2} {6}{7}{2}" -f $BrightCyn, $UiDot, $Reset, $Dim, $Current, $Total, ($Bold + $White), $Text)
+    } else {
+        Write-Host ("  {0} [{1}/{2}] {3}" -f $UiDot, $Current, $Total, $Text) -ForegroundColor Cyan
+    }
 }
 
-function Write-OK   { Write-Host "    ${Green}+${Reset} $args" }
-function Write-Warn { Write-Host "    ${Yellow}!${Reset} $args" }
-function Write-Err  { Write-Host "    ${Red}x${Reset} $args" }
-function Write-Info { Write-Host "    ${Cyan}>${Reset} $args" }
+function Write-OK {
+    $msg = ($args -join ' ')
+    if ($Script:UiAnsi) {
+        Write-Host ("  {0}{1}{2}  {3}{4}{2} {5}" -f $Dim, $UiV, $Reset, $Green, $UiOk, $msg)
+    } else {
+        Write-Host ("  {0}  {1} {2}" -f $UiV, $UiOk, $msg) -ForegroundColor Green
+    }
+}
+
+function Write-Warn {
+    $msg = ($args -join ' ')
+    if ($Script:UiAnsi) {
+        Write-Host ("  {0}{1}{2}  {3}{4} {5}{2}" -f $Dim, $UiV, $Reset, $Yellow, $UiWarn, $msg)
+    } else {
+        Write-Host ("  {0}  {1} {2}" -f $UiV, $UiWarn, $msg) -ForegroundColor Yellow
+    }
+}
+
+function Write-Err {
+    $msg = ($args -join ' ')
+    if ($Script:UiAnsi) {
+        Write-Host ("  {0}{1}{2}  {3}{4} {5}{2}" -f $Dim, $UiV, $Reset, $Red, $UiErr, $msg)
+    } else {
+        Write-Host ("  {0}  {1} {2}" -f $UiV, $UiErr, $msg) -ForegroundColor Red
+    }
+}
+
+function Write-Info {
+    $msg = ($args -join ' ')
+    if ($Script:UiAnsi) {
+        Write-Host ("  {0}{1}{2}  {3}{4}{2} {5}" -f $Dim, $UiV, $Reset, $Cyan, $UiInfo, $msg)
+    } else {
+        Write-Host ("  {0}  {1} {2}" -f $UiV, $UiInfo, $msg)
+    }
+}
+
+function Write-SummaryCard {
+    param(
+        [string]$Title,
+        [string]$Tone = "ok",
+        [object[]]$Rows = @(),
+        [string[]]$Footer = @()
+    )
+    $mark = if ($Tone -eq "err") { $UiErr } elseif ($Tone -eq "info") { $UiInfo } else { $UiOk }
+    $ansiTone = if ($Tone -eq "err") { $Red } elseif ($Tone -eq "info") { $BrightCyn } else { $Green }
+    $fgTone = if ($Tone -eq "err") { "Red" } elseif ($Tone -eq "info") { "Cyan" } else { "Green" }
+    $tail = $UiH * [Math]::Max(4, $UiWidth - 7 - $Title.Length)
+    $bot  = $UiH * ($UiWidth - 1)
+    Write-Host ""
+    if ($Script:UiAnsi) {
+        Write-Host ("  {0}{1}{2}{2} {3} {4}{5}{6} {0}{7}{6}" -f $ansiTone, $UiTL, $UiH, $mark, ($Bold + $White), $Title, $Reset, $tail)
+        foreach ($row in $Rows) {
+            if (-not $row) { continue }
+            $label = ([string]$row.Label + ":").PadRight(14)
+            Write-Host ("  {0}{1}{2}  {3}{4}{2}{5}" -f $ansiTone, $UiV, $Reset, $Cyan, $label, [string]$row.Value)
+        }
+        if ($Footer.Count) {
+            Write-Host ("  {0}{1}{2}" -f $ansiTone, $UiV, $Reset)
+            foreach ($line in $Footer) {
+                Write-Host ("  {0}{1}{2}  {3}{4}{2}" -f $ansiTone, $UiV, $Reset, $Dim, $line)
+            }
+        }
+        Write-Host ("  {0}{1}{2}{3}" -f $ansiTone, $UiBL, $bot, $Reset)
+    } else {
+        Write-Host ("  {0}{1}{1} {2} {3} {4}" -f $UiTL, $UiH, $mark, $Title, $tail) -ForegroundColor $fgTone
+        foreach ($row in $Rows) {
+            if (-not $row) { continue }
+            $label = ([string]$row.Label + ":").PadRight(14)
+            Write-Host ("  {0}  {1}{2}" -f $UiV, $label, [string]$row.Value)
+        }
+        if ($Footer.Count) {
+            Write-Host ("  {0}" -f $UiV) -ForegroundColor $fgTone
+            foreach ($line in $Footer) {
+                Write-Host ("  {0}  {1}" -f $UiV, $line) -ForegroundColor DarkGray
+            }
+        }
+        Write-Host ("  {0}{1}" -f $UiBL, $bot) -ForegroundColor $fgTone
+    }
+    Write-Host ""
+}
 
 function Write-ErrorExit {
     param([string]$Message, [switch]$NoRollback)
@@ -206,35 +336,99 @@ function Write-ErrorExit {
     throw $Message
 }
 
-# ANSI color codes (fallback for older consoles)
-$Reset  = [char]27 + "[0m"
-$Bold   = [char]27 + "[1m"
-$Cyan   = [char]27 + "[36m"
-$Green  = [char]27 + "[32m"
-$Yellow = [char]27 + "[33m"
-$Red    = [char]27 + "[31m"
-
-# Detect if console supports ANSI (Windows 10 1511+)
-$AnsiOk = $Host.UI.SupportsVirtualTerminal -or
-          ($env:WT_SESSION -or $env:ConEmuANSI -or $env:TERM -match 'xterm')
-
-if (-not $AnsiOk) {
-    $Reset = $Bold = $Cyan = $Green = $Yellow = $Red = ""
-    function Write-OK   { Write-Host "    + $args" -ForegroundColor Green }
-    function Write-Warn { Write-Host "    ! $args" -ForegroundColor Yellow }
-    function Write-Err  { Write-Host "    x $args" -ForegroundColor Red }
-    function Write-Info { Write-Host "    > $args" }
-}
-
 function Prompt-User {
     param([string]$Message, [string]$Default = "Y")
     if ($Yes) { return ($Default -eq "Y") }
     if ($env:CONCH_YES -eq "1") { return ($Default -eq "Y") }
     if ([Console]::IsInputRedirected) { return ($Default -eq "Y") }
     $choices = if ($Default -eq "Y") { "[Y/n]" } else { "[y/N]" }
-    $reply = Read-Host "    ? ${Message} ${choices}"
+    $reply = Read-Host ("  {0}  ? {1} {2}" -f $UiV, $Message, $choices)
     if ([string]::IsNullOrWhiteSpace($reply)) { return ($Default -eq "Y") }
     return $reply -notmatch '^[nN]'
+}
+
+# ============================================================================
+# PATH management helpers (User scope for user mode, Machine for system mode)
+# ============================================================================
+
+function Get-ConchPathScope {
+    param([string]$InstallMode)
+    if ($InstallMode -eq "system") { return "Machine" }
+    return "User"
+}
+
+function Normalize-ConchPathValue {
+    param(
+        [string]$CurrentPath,
+        [string]$TargetDirectory,
+        [switch]$Remove
+    )
+    $targetNorm = [Environment]::ExpandEnvironmentVariables($TargetDirectory.Trim().Trim('"')).TrimEnd('\')
+    $values = [System.Collections.Generic.List[string]]::new()
+    $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    if ($CurrentPath) {
+        foreach ($entry in $CurrentPath.Split(';')) {
+            $value = $entry.Trim()
+            if (-not $value) { continue }
+            $norm = [Environment]::ExpandEnvironmentVariables($value.Trim('"')).TrimEnd('\')
+            if ($norm -ieq $targetNorm) { continue }
+            if ($seen.Add($norm)) { $values.Add($value) }
+        }
+    }
+    if (-not $Remove) {
+        $values.Add($TargetDirectory.Trim().TrimEnd('\'))
+    }
+    return ($values -join ';')
+}
+
+function Send-ConchEnvironmentChange {
+    if (-not ('Conch.EnvironmentBroadcast' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace Conch {
+    public static class EnvironmentBroadcast {
+        [DllImport("user32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+        public static extern IntPtr SendMessageTimeout(IntPtr window, uint message,
+            UIntPtr wParam, string lParam, uint flags, uint timeout, out UIntPtr result);
+    }
+}
+'@
+    }
+    $result = [UIntPtr]::Zero
+    [void][Conch.EnvironmentBroadcast]::SendMessageTimeout([IntPtr]0xffff, 0x1a,
+        [UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
+}
+
+function Update-ConchPath {
+    param(
+        [string]$Directory,
+        [string]$Scope,
+        [switch]$Remove
+    )
+    $current = [Environment]::GetEnvironmentVariable("Path", $Scope)
+    if ($null -eq $current) { $current = "" }
+    $updated = Normalize-ConchPathValue -CurrentPath $current -TargetDirectory $Directory -Remove:$Remove
+    $changed = ($updated -cne $current)
+    if ($changed) {
+        [Environment]::SetEnvironmentVariable("Path", $updated, $Scope)
+        try { Send-ConchEnvironmentChange } catch { }
+    }
+    $targetNorm = [Environment]::ExpandEnvironmentVariables($Directory.Trim().Trim('"')).TrimEnd('\')
+    $procEntries = @($env:Path.Split(';') | Where-Object {
+        $v = $_.Trim()
+        $v -and ([Environment]::ExpandEnvironmentVariables($v.Trim('"')).TrimEnd('\') -ine $targetNorm)
+    })
+    if (-not $Remove) {
+        $procEntries += $Directory.Trim().TrimEnd('\')
+    }
+    $env:Path = ($procEntries -join ';')
+    return [pscustomobject]@{
+        Changed  = $changed
+        Previous = $current
+        Updated  = $updated
+        Scope    = $Scope
+    }
 }
 
 # ============================================================================
@@ -1025,11 +1219,18 @@ if ($Uninstall) {
         Write-OK "Removed: $InstallDir"
     }
 
+    $pathScope = Get-ConchPathScope -InstallMode $Mode
+    $pathRemoval = Update-ConchPath -Directory $InstallDir -Scope $pathScope -Remove
+    if ($pathRemoval.Changed) {
+        Write-OK "Removed from $pathScope PATH: $InstallDir"
+    }
+
     $Step++
     Write-Step $Step $TotalSteps "Done."
-    Write-Host ""
-    Write-OK "The $Mode-mode Conch installation has been uninstalled."
-    Write-Host ""
+    Write-SummaryCard -Title "Uninstall Complete" -Tone "ok" -Rows @(
+        [pscustomobject]@{ Label = "Mode";    Value = $Mode }
+        [pscustomobject]@{ Label = "Removed"; Value = "service/task, files and $pathScope PATH entry" }
+    )
     return
 }
 
@@ -1381,6 +1582,20 @@ if ($SrcMcp) {
     }
 }
 
+$PathScope = Get-ConchPathScope -InstallMode $Mode
+$PathUpdate = Update-ConchPath -Directory $InstallDir -Scope $PathScope
+if ($PathUpdate.Changed) {
+    $prevPathValue = $PathUpdate.Previous
+    $prevPathScope = $PathScope
+    Push-Rollback {
+        [Environment]::SetEnvironmentVariable("Path", $prevPathValue, $prevPathScope)
+        try { Send-ConchEnvironmentChange } catch { }
+    } "Restore previous $PathScope PATH"
+    Write-OK "Added to $PathScope PATH: $InstallDir"
+} else {
+    Write-OK "PATH already includes ($PathScope): $InstallDir"
+}
+
 $Step++
 
 # ============================================================================
@@ -1728,16 +1943,16 @@ if ($DoStart) {
 # ============================================================================
 # Done
 # ============================================================================
-Write-Host ""
-$boxW = 46; $t = "Installation Complete"
-Write-Host "  +----------------------------------------------+" -ForegroundColor Green
-Write-Host ("  |  ${Bold}{0}${Reset}{1}|" -f $t, (' ' * ($boxW - 2 - $t.Length))) -ForegroundColor Green
-Write-Host "  +----------------------------------------------+" -ForegroundColor Green
-Write-Host ""
-Write-Host "  ${Cyan}Health check:${Reset}   curl.exe -s http://localhost:$Port/health"
-Write-Host "  ${Cyan}API key:${Reset}       stored in protected config (not printed)"
-Write-Host "  ${Cyan}Config file:${Reset}   $EnvFile"
-Write-Host ""
+Write-SummaryCard -Title "Installation Complete" -Tone "ok" -Rows @(
+    [pscustomobject]@{ Label = "Mode";         Value = "$Mode ($PathScope PATH)" }
+    [pscustomobject]@{ Label = "Health check"; Value = "curl.exe -s http://localhost:$Port/health" }
+    [pscustomobject]@{ Label = "Command";      Value = "conch  ($BinPath)" }
+    [pscustomobject]@{ Label = "API key";      Value = "stored in protected config (not printed)" }
+    [pscustomobject]@{ Label = "Config file";  Value = $EnvFile }
+) -Footer @(
+    "PATH updated. Run ``conch`` in any new terminal.",
+    "Uninstall: .\install.ps1 -Uninstall -Mode $Mode"
+)
 Write-Host "  ${Cyan}Manage:${Reset}"
 if ($Mode -eq "system") {
     Write-Host "    Stop:        nssm stop $ServiceName"
@@ -1765,13 +1980,16 @@ if ($Mode -eq "system") {
 Write-Host ""
 
 } catch {
+    $fatalMessage = $_.Exception.Message
     Write-Host ""
-    Write-Err "FATAL: $($_.Exception.Message)"
+    Write-Err "FATAL: $fatalMessage"
     Invoke-Rollback
-    Write-Host ""
-    Write-Err "Installation failed. The system has been restored to its previous state."
-    Write-Host "  For manual installation help: https://github.com/newo-ether/conch"
-    Write-Host ""
+    Write-SummaryCard -Title "Installation Failed" -Tone "err" -Rows @(
+        [pscustomobject]@{ Label = "Error"; Value = $fatalMessage }
+    ) -Footer @(
+        "Installation failed. The system has been restored to its previous state.",
+        "For manual installation help: https://github.com/newo-ether/conch"
+    )
     throw
 }
 

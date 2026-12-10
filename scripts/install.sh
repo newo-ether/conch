@@ -28,37 +28,102 @@ else
 fi
 
 # ============================================================================
-# Output helpers
+# Output helpers (unified rail TUI, pure ASCII source)
 # ============================================================================
-BOLD=""; CYAN=""; GREEN=""; YELLOW=""; RED=""; RESET=""
-if [ -t 1 ] || [ -n "${TERM:-}" ]; then
-    BOLD=$(tput bold 2>/dev/null || printf '\033[1m')
-    CYAN=$(tput setaf 6 2>/dev/null || printf '\033[36m')
-    GREEN=$(tput setaf 2 2>/dev/null || printf '\033[32m')
-    YELLOW=$(tput setaf 3 2>/dev/null || printf '\033[33m')
-    RED=$(tput setaf 1 2>/dev/null || printf '\033[31m')
-    RESET=$(tput sgr0 2>/dev/null || printf '\033[0m')
+BOLD=""; DIM=""; CYAN=""; BRIGHT_CYAN=""; GREEN=""; YELLOW=""; RED=""; WHITE=""; RESET=""
+UI_WIDTH=48
+UI_TL="+"; UI_BL="+"; UI_H="-"; UI_V="|"
+UI_BRAND="*"; UI_DOT="*"; UI_OK="+"; UI_INFO=">"; UI_WARN="!"; UI_ERR="x"; UI_MID="-"
+UI_STEP_STARTED=false
+
+if [ -t 1 ]; then
+    BOLD=$(printf '\033[1m')
+    DIM=$(printf '\033[90m')
+    CYAN=$(printf '\033[36m')
+    BRIGHT_CYAN=$(printf '\033[96m')
+    GREEN=$(printf '\033[92m')
+    YELLOW=$(printf '\033[93m')
+    RED=$(printf '\033[91m')
+    WHITE=$(printf '\033[97m')
+    RESET=$(printf '\033[0m')
+    ui_locale="${LC_ALL:-${LC_CTYPE:-${LANG:-}}}"
+    case "$ui_locale" in
+        *[Uu][Tt][Ff]-*8*|*[Uu][Tt][Ff]8*)
+            UI_TL=$(printf '\342\225\255')
+            UI_BL=$(printf '\342\225\260')
+            UI_H=$(printf '\342\224\200')
+            UI_V=$(printf '\342\224\202')
+            UI_BRAND=$(printf '\342\227\206')
+            UI_DOT=$(printf '\342\227\217')
+            UI_OK=$(printf '\342\234\223')
+            UI_INFO=$(printf '\342\226\270')
+            UI_ERR=$(printf '\342\234\227')
+            UI_MID=$(printf '\302\267')
+            ;;
+    esac
 fi
 
+repeat_str() {
+    local str="$1" count="$2" out="" i=0
+    while [ "$i" -lt "$count" ]; do
+        out="${out}${str}"
+        i=$((i + 1))
+    done
+    printf '%s' "$out"
+}
+
 banner() {
-    local title="${PLATFORM^} (${ARCH}) Installer"
-    # Box internal width = 46 (48 total with | borders)
-    local pad1=$((46 - 10 - 18))   # "Conch Shell Server" = 18 chars
-    local pad2=$((46 - 10 - ${#title}))
+    local title="Conch"
+    local action="Installer"
+    if ${DO_UNINSTALL:-false}; then action="Uninstaller"; fi
+    local meta="${PLATFORM^} (${ARCH}) ${action}"
+    local tail_len=$((UI_WIDTH - 7 - ${#title}))
+    [ "$tail_len" -lt 4 ] && tail_len=4
+    local tail bot
+    tail="$(repeat_str "$UI_H" "$tail_len")"
+    bot="$(repeat_str "$UI_H" $((UI_WIDTH - 1)))"
     echo ""
-    echo "  ${CYAN}+----------------------------------------------+${RESET}"
-    printf "  ${CYAN}|          %s%*s|${RESET}\n" "Conch Shell Server" "$pad1" ""
-    printf "  ${CYAN}|          %s%*s|${RESET}\n" "$title" "$pad2" ""
-    echo "  ${CYAN}+----------------------------------------------+${RESET}"
+    printf "  %s%s%s%s %s%s %s%s %s%s%s\n" \
+        "$DIM" "$UI_TL" "$UI_H" "$UI_H" "$BRIGHT_CYAN" "$UI_BRAND" "${BOLD}${WHITE}" "$title" "$DIM" "$tail" "$RESET"
+    printf "  %s%s%s  Shell Server %s%s %s%s\n" \
+        "$DIM" "$UI_V" "$RESET" "$DIM" "$UI_MID" "$meta" "$RESET"
+    printf "  %s%s%s%s\n" "$DIM" "$UI_BL" "$bot" "$RESET"
     echo ""
 }
 
-step()  { echo "  ${CYAN}[$1/$2]${RESET} $3"; }
-ok()    { echo "    ${GREEN}[OK]${RESET} $*"; }
-warn()  { echo "    ${YELLOW}[WARN]${RESET} $*" >&2; }
-err()   { echo "    ${RED}[ERROR]${RESET} $*" >&2; }
-info()  { echo "    ${CYAN}[INFO]${RESET} $*"; }
-die()   { echo ""; err "$@"; rollback; echo ""; echo "  For help: https://github.com/newo-ether/conch"; echo ""; exit 1; }
+step() {
+    if $UI_STEP_STARTED; then
+        printf "  %s%s%s\n" "$DIM" "$UI_V" "$RESET"
+    fi
+    UI_STEP_STARTED=true
+    printf "  %s%s%s %s[%s/%s]%s %s%s%s\n" \
+        "$BRIGHT_CYAN" "$UI_DOT" "$RESET" "$DIM" "$1" "$2" "$RESET" "${BOLD}${WHITE}" "$3" "$RESET"
+}
+
+ok()   { printf "  %s%s%s  %s%s%s %s\n" "$DIM" "$UI_V" "$RESET" "$GREEN" "$UI_OK" "$RESET" "$*"; }
+warn() { printf "  %s%s%s  %s%s %s%s\n" "$DIM" "$UI_V" "$RESET" "$YELLOW" "$UI_WARN" "$*" "$RESET" >&2; }
+err()  { printf "  %s%s%s  %s%s %s%s\n" "$DIM" "$UI_V" "$RESET" "$RED" "$UI_ERR" "$*" "$RESET" >&2; }
+info() { printf "  %s%s%s  %s%s%s %s\n" "$DIM" "$UI_V" "$RESET" "$CYAN" "$UI_INFO" "$RESET" "$*"; }
+
+die() {
+    local msg="$*"
+    echo ""
+    err "$msg"
+    rollback
+    local fail_title="Installation Failed"
+    local fail_tail fail_bot
+    fail_tail="$(repeat_str "$UI_H" $((UI_WIDTH - 7 - ${#fail_title})))"
+    fail_bot="$(repeat_str "$UI_H" $((UI_WIDTH - 1)))"
+    echo ""
+    printf "  %s%s%s%s %s %s%s%s %s%s%s\n" \
+        "$RED" "$UI_TL" "$UI_H" "$UI_H" "$UI_ERR" "${BOLD}${WHITE}" "$fail_title" "$RESET" "$RED" "$fail_tail" "$RESET" >&2
+    printf "  %s%s%s  %sError:%s        %s\n" "$RED" "$UI_V" "$RESET" "$CYAN" "$RESET" "$msg" >&2
+    printf "  %s%s%s\n" "$RED" "$UI_V" "$RESET" >&2
+    printf "  %s%s%s  %sFor help: https://github.com/newo-ether/conch%s\n" "$RED" "$UI_V" "$RESET" "$DIM" "$RESET" >&2
+    printf "  %s%s%s%s\n" "$RED" "$UI_BL" "$fail_bot" "$RESET" >&2
+    echo ""
+    exit 1
+}
 
 # Prompt helper - respects YES_ALL
 prompt() {
@@ -68,10 +133,139 @@ prompt() {
         [ "$default" = "y" ] && return 0 || return 1
     fi
     if [ "$default" = "y" ]; then yn="[Y/n]"; else yn="[y/N]"; fi
-    printf "    ? %s %s " "$msg" "$yn" >&2
+    printf "  %s%s%s  ? %s %s " "$DIM" "$UI_V" "$RESET" "$msg" "$yn" >&2
     read -r reply </dev/tty 2>/dev/null || { reply="$default"; echo "$reply" >&2; }
     reply="${reply:-$default}"
     case "$reply" in [yY]*) return 0 ;; *) return 1 ;; esac
+}
+
+# ============================================================================
+# PATH management helpers (idempotent add/remove with rollback support)
+# ============================================================================
+PATH_BACKUP_FILES=()
+PATH_FOOTER_NOTE="conch is ready in your PATH."
+
+conch_path_export_line() {
+    printf "export PATH='%s':\"\$PATH\" # conch-installer" "$1"
+}
+
+conch_rc_targets() {
+    local target_home="$HOME"
+    if [ "$PLATFORM" = "termux" ] && [ -n "${PREFIX:-}" ]; then
+        target_home="$(dirname "$PREFIX")/home"
+    fi
+    local candidates=("${target_home}/.bashrc" "${target_home}/.zshrc" "${target_home}/.profile")
+    local existing=()
+    local f
+    for f in "${candidates[@]}"; do
+        [ -f "$f" ] && existing+=("$f")
+    done
+    if [ ${#existing[@]} -gt 0 ]; then
+        printf '%s\n' "${existing[@]}"
+    else
+        printf '%s\n' "${target_home}/.profile"
+    fi
+}
+
+ensure_path_entry() {
+    local dir="$1"
+    case ":${PATH}:" in
+        *":${dir}:"*)
+            ok "PATH already includes: ${dir}"
+            PATH_FOOTER_NOTE="conch is ready in your PATH."
+            return 0
+            ;;
+    esac
+
+    export PATH="${dir}:${PATH}"
+    local line
+    line="$(conch_path_export_line "$dir")"
+
+    if [ "$PLATFORM" = "linux" ] && [ "$MODE" = "system" ]; then
+        local profile_d="/etc/profile.d/conch.sh"
+        if [ -d /etc/profile.d ]; then
+            local existed=false
+            if [ -f "$profile_d" ]; then
+                existed=true
+                cp -f "$profile_d" "${profile_d}.conch-bak.$$"
+                PATH_BACKUP_FILES+=("${profile_d}.conch-bak.$$")
+                push_rollback "mv -f '${profile_d}.conch-bak.$$' '${profile_d}'"
+            else
+                push_rollback "rm -f -- '${profile_d}'"
+            fi
+            printf '%s\n' "$line" > "${profile_d}.tmp.$$"
+            chmod 644 "${profile_d}.tmp.$$"
+            mv -f "${profile_d}.tmp.$$" "$profile_d"
+            ok "Added to system PATH via ${profile_d}"
+            PATH_FOOTER_NOTE="PATH updated (${profile_d}). Open a new shell to run 'conch'."
+        else
+            warn "Add ${dir} to your PATH to run 'conch' directly."
+            PATH_FOOTER_NOTE="Add ${dir} to PATH to run 'conch' directly."
+        fi
+        return 0
+    fi
+
+    local updated_any=false
+    local rc
+    while IFS= read -r rc; do
+        [ -n "$rc" ] || continue
+        if [ -f "$rc" ] && grep -Fq -- "$line" "$rc" 2>/dev/null; then
+            updated_any=true
+            continue
+        fi
+        if [ -f "$rc" ]; then
+            cp -f "$rc" "${rc}.conch-bak.$$"
+            PATH_BACKUP_FILES+=("${rc}.conch-bak.$$")
+            push_rollback "mv -f '${rc}.conch-bak.$$' '${rc}'"
+        else
+            mkdir -p "$(dirname "$rc")"
+            push_rollback "rm -f -- '${rc}'"
+        fi
+        printf '\n%s\n' "$line" >> "$rc"
+        updated_any=true
+        ok "Added ${dir} to PATH in ${rc}"
+    done < <(conch_rc_targets)
+
+    if $updated_any; then
+        PATH_FOOTER_NOTE="PATH updated. Open a new shell (or source your profile) to run 'conch'."
+    fi
+}
+
+cleanup_path_backups() {
+    local b
+    for b in "${PATH_BACKUP_FILES[@]}"; do
+        rm -f -- "$b" 2>/dev/null || true
+    done
+    PATH_BACKUP_FILES=()
+}
+
+remove_path_entry() {
+    local dir="$1"
+    local line
+    line="$(conch_path_export_line "$dir")"
+
+    if [ "$PLATFORM" = "linux" ] && [ "$MODE" = "system" ]; then
+        if [ -f /etc/profile.d/conch.sh ] && grep -Fq -- "# conch-installer" /etc/profile.d/conch.sh 2>/dev/null; then
+            rm -f -- /etc/profile.d/conch.sh
+            ok "Removed /etc/profile.d/conch.sh"
+        fi
+        return 0
+    fi
+
+    local target_home="$HOME"
+    if [ "$PLATFORM" = "termux" ] && [ -n "${PREFIX:-}" ]; then
+        target_home="$(dirname "$PREFIX")/home"
+    fi
+    local rc tmp
+    for rc in "${target_home}/.bashrc" "${target_home}/.zshrc" "${target_home}/.profile"; do
+        [ -f "$rc" ] || continue
+        if grep -Fq -- "$line" "$rc" 2>/dev/null; then
+            tmp="${rc}.conch-rm.$$"
+            grep -Fv -- "$line" "$rc" > "$tmp" || true
+            mv -f "$tmp" "$rc"
+            ok "Removed ${dir} from PATH in ${rc}"
+        fi
+    done
 }
 
 # ============================================================================
@@ -617,6 +811,8 @@ if $DO_UNINSTALL; then
         ok "$MODE-mode files removed"
     fi
 
+    remove_path_entry "${BIN_DIR}"
+
     if ! $FOUND; then
         warn "No $MODE-mode Conch installation found."
         exit 0
@@ -624,8 +820,15 @@ if $DO_UNINSTALL; then
 
     STEP=$((STEP + 1))
     step $STEP $TOTAL_STEPS "Done."
+    uninst_title="Uninstall Complete"
+    uninst_tail="$(repeat_str "$UI_H" $((UI_WIDTH - 7 - ${#uninst_title})))"
+    uninst_bot="$(repeat_str "$UI_H" $((UI_WIDTH - 1)))"
     echo ""
-    ok "The $MODE-mode Conch installation has been uninstalled."
+    printf "  %s%s%s%s %s %s%s%s %s%s%s\n" \
+        "$GREEN" "$UI_TL" "$UI_H" "$UI_H" "$UI_OK" "${BOLD}${WHITE}" "$uninst_title" "$RESET" "$GREEN" "$uninst_tail" "$RESET"
+    printf "  %s%s%s  %sMode:%s          %s\n" "$GREEN" "$UI_V" "$RESET" "$CYAN" "$RESET" "$MODE"
+    printf "  %s%s%s  %sRemoved:%s       service, files and PATH entry\n" "$GREEN" "$UI_V" "$RESET" "$CYAN" "$RESET"
+    printf "  %s%s%s%s\n" "$GREEN" "$UI_BL" "$uninst_bot" "$RESET"
     echo ""
     exit 0
 fi
@@ -856,6 +1059,8 @@ if [ -n "$SRC_MCP_FINAL" ]; then
         push_rollback "rm -f -- '$MCP_BIN_PATH'"
     fi
 fi
+
+ensure_path_entry "${BIN_DIR}"
 
 STEP=$((STEP + 1))
 
@@ -1121,19 +1326,25 @@ fi
 # ============================================================================
 # Done
 # ============================================================================
-rpad=$((46 - 2 - 21))  # "Installation Complete" = 21 chars
+cleanup_path_backups
+done_title="Installation Complete"
+done_tail="$(repeat_str "$UI_H" $((UI_WIDTH - 7 - ${#done_title})))"
+done_bot="$(repeat_str "$UI_H" $((UI_WIDTH - 1)))"
 echo ""
-echo "  ${GREEN}+----------------------------------------------+${RESET}"
-printf "  ${GREEN}|  ${BOLD}%s${RESET}%*s${GREEN}|${RESET}\n" "Installation Complete" "$rpad" ""
-echo "  ${GREEN}+----------------------------------------------+${RESET}"
-echo ""
-echo "  ${CYAN}Health check:${RESET}   curl -s http://localhost:${PORT}/health"
+printf "  %s%s%s%s %s %s%s%s %s%s%s\n" \
+    "$GREEN" "$UI_TL" "$UI_H" "$UI_H" "$UI_OK" "${BOLD}${WHITE}" "$done_title" "$RESET" "$GREEN" "$done_tail" "$RESET"
+printf "  %s%s%s  %sMode:%s          %s\n" "$GREEN" "$UI_V" "$RESET" "$CYAN" "$RESET" "$MODE"
+printf "  %s%s%s  %sHealth check:%s  curl -s http://localhost:%s/health\n" "$GREEN" "$UI_V" "$RESET" "$CYAN" "$RESET" "${PORT}"
+printf "  %s%s%s  %sCommand:%s       conch  (%s)\n" "$GREEN" "$UI_V" "$RESET" "$CYAN" "$RESET" "${BIN_PATH}"
 if [ -n "$API_KEY" ]; then
-    echo "  ${CYAN}API key:${RESET}       ${API_KEY}"
+    echo "  ${GREEN}${UI_V}${RESET}  ${CYAN}API key:${RESET}       ${API_KEY}"
 else
-    echo "  ${CYAN}API key:${RESET}       not required (authentication disabled)"
+    echo "  ${GREEN}${UI_V}${RESET}  ${CYAN}API key:${RESET}       not required (authentication disabled)"
 fi
-echo "  ${CYAN}Config file:${RESET}   ${ENV_FILE}"
+printf "  %s%s%s  %sConfig file:%s   %s\n" "$GREEN" "$UI_V" "$RESET" "$CYAN" "$RESET" "${ENV_FILE}"
+printf "  %s%s%s\n" "$GREEN" "$UI_V" "$RESET"
+printf "  %s%s%s  %s%s%s\n" "$GREEN" "$UI_V" "$RESET" "$DIM" "$PATH_FOOTER_NOTE" "$RESET"
+printf "  %s%s%s%s\n" "$GREEN" "$UI_BL" "$done_bot" "$RESET"
 echo ""
 if [ "$PLATFORM" = "linux" ]; then
     echo "  ${CYAN}Manage:${RESET}"

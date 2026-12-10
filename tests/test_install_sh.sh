@@ -242,6 +242,9 @@ if [ -d /run/systemd/system ] && command -v systemd-analyze >/dev/null 2>&1; the
 fi
 grep -Fq 'CONCH_API_KEY=regression-test-key' "$test_prefix/env" ||
     { echo "user config was not written" >&2; exit 1; }
+expected_path_line="export PATH='$test_prefix':\"\$PATH\" # conch-installer"
+grep -Fq -- "$expected_path_line" "$test_home/.profile" ||
+    { echo "user install did not add prefix to profile PATH" >&2; exit 1; }
 
 rm -f "$unit_file"
 : > "$systemctl_log"
@@ -263,6 +266,8 @@ if grep -Evq '^--user ' "$systemctl_log"; then
     echo "user-mode upgrade invoked system-level systemctl" >&2
     exit 1
 fi
+[ "$(grep -Fc -- "$expected_path_line" "$test_home/.profile")" -eq 1 ] ||
+    { echo "repeated user upgrade duplicated PATH entry" >&2; exit 1; }
 
 : > "$systemctl_log"
 HOME="$test_home" \
@@ -273,6 +278,10 @@ PATH="$stub_bin:$PATH" \
     > "$user_mode_tmp/uninstall.log"
 [ ! -e "$unit_file" ] || { echo "user unit survived uninstall" >&2; exit 1; }
 [ ! -e "$test_prefix" ] || { echo "user files survived uninstall" >&2; exit 1; }
+if grep -Fq -- "$expected_path_line" "$test_home/.profile"; then
+    echo "user PATH entry survived uninstall" >&2
+    exit 1
+fi
 if grep -Evq '^--user ' "$systemctl_log"; then
     echo "user-mode uninstall invoked system-level systemctl" >&2
     exit 1
@@ -305,6 +314,8 @@ fi
     { echo "failed user install left its custom prefix behind" >&2; exit 1; }
 [ ! -e "$failure_home/.config/systemd/user/conch.service" ] ||
     { echo "failed user install left its systemd unit behind" >&2; exit 1; }
+[ ! -e "$failure_home/.profile" ] ||
+    { echo "failed user install left its created profile PATH file behind" >&2; exit 1; }
 grep -Fq -- '--user disable conch' "$systemctl_log" ||
     { echo "failed user install did not roll back auto-start" >&2; exit 1; }
 

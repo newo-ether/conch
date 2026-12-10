@@ -492,4 +492,40 @@ try {
     Remove-Item Env:\CONCH_YES -ErrorAction SilentlyContinue
 }
 
+foreach ($required in @("Get-ConchPathScope", "Normalize-ConchPathValue", "Send-ConchEnvironmentChange", "Update-ConchPath")) {
+    if (-not $functions.ContainsKey($required)) {
+        throw "Missing installer PATH helper: $required"
+    }
+}
+. ([scriptblock]::Create($functions["Get-ConchPathScope"].Extent.Text))
+. ([scriptblock]::Create($functions["Normalize-ConchPathValue"].Extent.Text))
+if ((Get-ConchPathScope -InstallMode "user") -ne "User") {
+    throw "Get-ConchPathScope did not map user mode to User PATH"
+}
+if ((Get-ConchPathScope -InstallMode "system") -ne "Machine") {
+    throw "Get-ConchPathScope did not map system mode to Machine PATH"
+}
+$pathSample = 'C:\Windows;C:\Users\demo\AppData\Local\Conch;C:\WINDOWS;"c:\users\demo\appdata\local\conch\";C:\Tools'
+$addedPath = Normalize-ConchPathValue -CurrentPath $pathSample -TargetDirectory 'C:\Users\demo\AppData\Local\Conch'
+if ($addedPath -cne 'C:\Windows;C:\Tools;C:\Users\demo\AppData\Local\Conch') {
+    throw "Normalize-ConchPathValue add failed: got '$addedPath'"
+}
+$idempotentPath = Normalize-ConchPathValue -CurrentPath $addedPath -TargetDirectory 'C:\Users\demo\AppData\Local\Conch'
+if ($idempotentPath -cne $addedPath) {
+    throw "Normalize-ConchPathValue was not idempotent: got '$idempotentPath'"
+}
+$removedPath = Normalize-ConchPathValue -CurrentPath $addedPath -TargetDirectory 'C:\Users\demo\AppData\Local\Conch' -Remove
+if ($removedPath -cne 'C:\Windows;C:\Tools') {
+    throw "Normalize-ConchPathValue remove failed: got '$removedPath'"
+}
+foreach ($marker in @(
+    'Update-ConchPath -Directory $InstallDir -Scope $PathScope',
+    'Update-ConchPath -Directory $InstallDir -Scope $pathScope -Remove',
+    'Restore previous $PathScope PATH'
+)) {
+    if (-not $installerText.Contains($marker)) {
+        throw "Missing installer PATH lifecycle marker: $marker"
+    }
+}
+
 Write-Host "install.ps1 PowerShell 5 regression checks passed."
