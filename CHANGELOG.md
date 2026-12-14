@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.0.28] - 2026-12-14
+### Added
+- Compatible clients can probe a direct transfer route before staging a file.
+  A trusted destination can fetch each chunk using a single-use encrypted read.
+  If the probe fails, clients can still relay the file.
+
+### Changed
+- Linux and Windows installers show setup progress, manage PATH and start the
+  service by default. Use the existing no-start option to skip startup.
+
+### Compatibility
+- Upgrade the servers at both ends before enabling direct transfers in a client.
+  Existing clients and older servers can continue using relayed transfers.
+  Delegate reads only to trusted destinations. Each grant lets the destination
+  read that chunk and its path without sharing a persistent source credential.
+
 ## [1.0.27] - 2026-11-24
 ### Changed
 - Foreground shell executions that exceed `timeout_ms` are no longer killed. The
@@ -360,7 +376,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Added regressions for PowerShell here-strings, Unicode, parser failures, file side effects, maximum command size, retained descendant handles, durable terminal settlement, and high-volume tail output.
 - Verified Linux and Windows tests, Linux race detection, vet, Bash and PowerShell installer regressions, deterministic six-target builds, release checksums, and provenance attestation.
 
-[Unreleased]: https://github.com/newo-ether/conch/compare/v1.0.21...HEAD
+[Unreleased]: https://github.com/newo-ether/conch/compare/v1.0.28...HEAD
+[1.0.28]: https://github.com/newo-ether/conch/compare/v1.0.27...v1.0.28
 [1.0.21]: https://github.com/newo-ether/conch/compare/v1.0.20...v1.0.21
 [1.0.20]: https://github.com/newo-ether/conch/compare/v1.0.19...v1.0.20
 [1.0.19]: https://github.com/newo-ether/conch/compare/v1.0.18...v1.0.19
