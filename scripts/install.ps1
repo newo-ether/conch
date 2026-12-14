@@ -4,8 +4,8 @@
 
 .DESCRIPTION
     Downloads (or builds) the conch binary, generates an API key, and registers
-    either a machine-wide nssm service or a per-user Scheduled Task. Interactive
-    by default - use -Yes for scripting.
+    either a machine-wide nssm service or a per-user Scheduled Task. Starts by default.
+    Use -NoStart to skip startup or -Yes for scripted defaults.
 
 .PARAMETER ApiKey
     Pre-shared API key. If omitted, a random 32-byte key is generated.
@@ -239,10 +239,14 @@ function Write-Step {
         }
     }
     $Script:UiStepStarted = $true
+    $filled = [int][Math]::Floor(8.0 * [int]$Current / [Math]::Max(1, [int]$Total))
+    $filled = [Math]::Min(8, [Math]::Max(0, $filled))
     if ($Script:UiAnsi) {
-        Write-Host ("  {0}{1}{2} {3}[{4}/{5}]{2} {6}{7}{2}" -f $BrightCyn, $UiDot, $Reset, $Dim, $Current, $Total, ($Bold + $White), $Text)
+        $bar = ([string][char]0x2501 * $filled) + $Dim + ([string][char]0x2500 * (8 - $filled))
+        Write-Host ("  {0}{1}{2} [{3}/{4}] {5}{6}{7}" -f $BrightCyn, $bar, $Dim, $Current, $Total, ($Bold + $White), $Text, $Reset)
     } else {
-        Write-Host ("  {0} [{1}/{2}] {3}" -f $UiDot, $Current, $Total, $Text) -ForegroundColor Cyan
+        $bar = ('=' * $filled) + ('-' * (8 - $filled))
+        Write-Host ("  {0} [{1}/{2}] {3}" -f $bar, $Current, $Total, $Text) -ForegroundColor Cyan
     }
 }
 
@@ -535,7 +539,7 @@ $NssmParametersPath = "HKLM:\SYSTEM\CurrentControlSet\Services\$ServiceName\Para
 # Step 1 - Environment checks
 # ============================================================================
 $Step = 1
-$TotalSteps = if ($Uninstall) { 2 } else { 6 }
+$TotalSteps = if ($Uninstall) { 3 } else { 6 }
 Write-Step $Step $TotalSteps "Checking environment..."
 
 # --- PowerShell version (minimum 5.1) ---
@@ -1156,6 +1160,7 @@ function Test-ValidBinary {
 # Step 2 - Uninstall (if requested)
 # ============================================================================
 if ($Uninstall) {
+    $Step++
     Write-Step $Step $TotalSteps "Uninstalling Conch ($Mode mode)..."
 
     if ($Mode -eq "user" -and -not (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue)) {
@@ -1277,7 +1282,7 @@ if ($existingTask -and @(Get-ProcessesAtExactPath -Paths @($BinPath)).Count -gt 
 $IsUpgrade = [bool]($existingSvc -or $existingTask -or $existingDir)
 
 if ($IsUpgrade) {
-    Write-Step $Step $TotalSteps "Existing $Mode-mode installation detected"
+    Write-Info "Existing $Mode-mode installation detected"
     if ($existingSvc)  { Write-Warn "Service:  $ServiceName ($($existingSvc.Status))" }
     if ($existingTask) { Write-Warn "Task:     $TaskName ($($existingTask.State))" }
     if ($existingDir)  { Write-Warn "Location: $InstallDir" }
@@ -1872,10 +1877,9 @@ if ($Mode -eq "system") {
 
 # Start now
 $DoStart = -not $NoStart
-if (-not $NoStart -and -not $Yes) {
-    Write-Host ""
-    $DoStart = Prompt-User "Start Conch now?" -Default "Y"
-}
+$Step++
+$action = if ($DoStart) { "Starting Conch and checking readiness..." } else { "Finishing without startup..." }
+Write-Step $Step $TotalSteps $action
 
 if ($DoStart) {
     if ($Mode -eq "system") {

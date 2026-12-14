@@ -96,8 +96,14 @@ step() {
         printf "  %s%s%s\n" "$DIM" "$UI_V" "$RESET"
     fi
     UI_STEP_STARTED=true
-    printf "  %s%s%s %s[%s/%s]%s %s%s%s\n" \
-        "$BRIGHT_CYAN" "$UI_DOT" "$RESET" "$DIM" "$1" "$2" "$RESET" "${BOLD}${WHITE}" "$3" "$RESET"
+    local filled=$((8 * $1 / $2)) solid='=' track='-'
+    if [ "$UI_H" != "-" ]; then
+        solid=$(printf '\342\224\201')
+        track=$UI_H
+    fi
+    printf "  %s%s%s%s [%s/%s]%s %s%s%s\n" \
+        "$BRIGHT_CYAN" "$(repeat_str "$solid" "$filled")" "$DIM" "$(repeat_str "$track" "$((8-filled))")" \
+        "$1" "$2" "$RESET" "$BOLD$WHITE" "$3" "$RESET"
 }
 
 ok()   { printf "  %s%s%s  %s%s%s %s\n" "$DIM" "$UI_V" "$RESET" "$GREEN" "$UI_OK" "$RESET" "$*"; }
@@ -669,7 +675,7 @@ CHECKSUM_MANIFEST="${REPO_DIR}/checksums-${RELEASE_VERSION}.txt"
 banner
 STEP=1
 TOTAL_STEPS=6
-$DO_UNINSTALL && TOTAL_STEPS=2
+$DO_UNINSTALL && TOTAL_STEPS=3
 
 # ============================================================================
 # Step 1 - Environment checks
@@ -852,7 +858,7 @@ fi
 [ "$PLATFORM" = "termux" ] && [ -d "$SVC_DIR" ] && EXISTING=true
 
 if $EXISTING; then
-    step $STEP $TOTAL_STEPS "Existing $MODE-mode installation detected"
+    info "Existing $MODE-mode installation detected"
     [ -f "$BIN_PATH" ] && warn "Binary: $BIN_PATH"
     [ -d "$CFG_DIR" ] && warn "Config: $CFG_DIR"
     info "Performing an in-place upgrade; configuration and durable job state will be preserved."
@@ -884,7 +890,6 @@ if $EXISTING; then
     fi
 fi
 
-STEP=$((STEP + 1))
 
 # ============================================================================
 # Step 3 - Acquire binary
@@ -1186,15 +1191,9 @@ UNIT
     if $NO_START; then
         ENABLE_BOOT=false
         DO_START=false
-    elif ! $YES_ALL; then
-        echo ""
-        if [ "$MODE" = "user" ]; then
-            prompt "Enable auto-start when this user logs in?" "y" || ENABLE_BOOT=false
-        else
-            prompt "Enable auto-start on boot?" "y" || ENABLE_BOOT=false
-        fi
-        prompt "Start service now?" "y" || DO_START=false
     fi
+    STEP=$((STEP + 1))
+    step $STEP $TOTAL_STEPS "Applying startup settings..."
 
     if $ENABLE_BOOT; then
         "${SVCCTL[@]}" enable conch 2>/dev/null ||
@@ -1272,12 +1271,9 @@ RUN
 
     # Boot auto-start
     SETUP_BOOT=false
-    if ! $NO_START && ! $YES_ALL; then
-        echo ""
-        prompt "Enable auto-start on boot? (requires Termux:Boot app)" "y" && SETUP_BOOT=true
-    elif ! $NO_START; then
-        SETUP_BOOT=true
-    fi
+    if ! $NO_START; then SETUP_BOOT=true; fi
+    STEP=$((STEP + 1))
+    step $STEP $TOTAL_STEPS "Applying startup settings..."
 
     if $SETUP_BOOT; then
         if [ -d "${BOOT_DIR}" ]; then
@@ -1298,9 +1294,6 @@ BOOT
     # Start now
     DO_START=true
     $NO_START && DO_START=false
-    if ! $NO_START && ! $YES_ALL; then
-        prompt "Start service now?" "y" || DO_START=false
-    fi
 
     if $DO_START; then
         # runsvdir may need a moment to notice the new directory

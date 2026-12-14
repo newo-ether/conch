@@ -28,16 +28,18 @@ type FileTransferHandler struct {
 }
 
 type transferRequest struct {
-	Path      string `json:"path"`
-	ID        string `json:"id"`
-	Offset    int64  `json:"offset"`
-	Size      int64  `json:"size"`
-	SHA256    string `json:"sha256"`
-	Data      string `json:"data"`
-	Overwrite bool   `json:"overwrite"`
+	Peer      *peerRead `json:"peer,omitempty"`
+	Path      string    `json:"path"`
+	ID        string    `json:"id"`
+	Offset    int64     `json:"offset"`
+	Size      int64     `json:"size"`
+	SHA256    string    `json:"sha256"`
+	Data      string    `json:"data"`
+	Overwrite bool      `json:"overwrite"`
 }
 
 type transferResult struct {
+	Direct     bool   `json:"direct,omitempty"`
 	OK         bool   `json:"ok"`
 	ID         string `json:"id,omitempty"`
 	Path       string `json:"path,omitempty"`
@@ -71,7 +73,13 @@ func (h *FileTransferHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	var result transferResult
 	switch action {
 	case "capabilities":
-		result = transferResult{OK: true, ChunkBytes: TransferChunkBytes, MaxBytes: TransferMaxBytes}
+		result = transferResult{OK: true, ChunkBytes: TransferChunkBytes, MaxBytes: TransferMaxBytes, Direct: h.Transfers != nil && len(h.APIKey) > 0}
+	case "probe", "pull":
+		if len(h.APIKey) == 0 || r.Header.Get("X-Encryption") != "v2" {
+			err = fmt.Errorf("direct transfer requires v2")
+		} else {
+			result, err = h.Transfers.peerCopy(r.Context(), action, req)
+		}
 	case "info":
 		result, err = transferInfo(r.Context(), req.Path)
 	case "read":

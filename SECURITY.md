@@ -78,3 +78,14 @@ content type, body chunks and terminal completion are authenticated sequenced
 frames, including application errors and images. A failed handshake or uncertain
 mutation never authorizes a plaintext fallback or an automatic mutation replay.
 This library is not a new listener in Conch and does not activate Filo by itself.
+
+## Delegated file reads
+
+Authenticated v2 clients can ask the destination to contact a source HTTP(S) origin.
+The destination makes a POST to a fixed capabilities or read path, without redirects,
+proxy or cookies. Restrict network egress as for other authenticated shell operations.
+Treat the delegated envelope as sensitive. It contains the origin, encrypted body,
+timestamp, nonce, signature, ephemeral public key and that request's response key.
+Only delegate to a trusted destination. It can decrypt that read, including the path.
+Use a fresh envelope per chunk and verify size and digest before publishing. Never replay
+a pull on uncertain delivery. Query destination status to reconcile its accepted offset.

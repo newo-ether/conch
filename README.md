@@ -17,6 +17,8 @@ A lightweight, zero-dependency shell execution server with SSE streaming and end
 
 ## Installation
 
+A normal install starts Conch automatically. Pass `--no-start` or `-NoStart` to skip startup. Uninstall and exceptional port conflicts still prompt unless scripted defaults are requested.
+
 The installers auto-detect the platform, download pre-built binaries from GitHub Releases, verify every download against `checksums.txt`, and generate an API key for a new install. A new Linux or Windows installation defaults to least-privilege `user` mode. When exactly one existing mode is detected, rerunning without a mode automatically updates that same mode while preserving the API key, configuration, durable jobs, service identity, and rollback binaries; use `--version vX.Y.Z` / `-Version vX.Y.Z` to pin a release.
 
 Linux and Windows support two deliberately isolated modes:
@@ -270,7 +272,9 @@ Authenticated `POST /file/transfer/{action}` uses the existing encrypted JSON re
 
 | Action | Request fields | Result |
 |--------|----------------|--------|
-| `capabilities` | none | `chunk_bytes`, `max_bytes` |
+| `capabilities` | none | `chunk_bytes`, `max_bytes`, optional `direct` |
+| `probe` | sealed `peer` capability request | verified `direct` availability |
+| `pull` | `id`, `offset`, `size`, sealed `peer` read | accepted next `offset` |
 | `info` | absolute `path` | resolved `path`, `size`, `sha256` |
 | `read` | absolute `path`, expected `size`, `offset` | at most one Base64 `data` chunk, `size`, `offset` |
 | `begin` | random 32-hex `id`, absolute destination `path`, `size`, `sha256`, optional `overwrite` | private staging receipt, `state=writing`, `offset=0` |
@@ -281,7 +285,7 @@ Authenticated `POST /file/transfer/{action}` uses the existing encrypted JSON re
 
 Successful results include `ok=true`; application failures contain `error`. Destination parents must exist. No-overwrite publication uses Linux `renameat2(RENAME_NOREPLACE)`, with an atomic hard-link fallback only when that operation is unsupported; other platforms use atomic create-if-absent hard linking. Replacement uses the platform atomic replacement primitive. Unsupported filesystems fail without a weaker fallback. The complete staged size and SHA-256 are verified and flushed before publication. Sources are never deleted. A same-server copy follows the same protocol.
 
-Reads are stateless, not a frozen source handle. The client must hash all downloaded bytes against `info` before opening destination staging; changed source bytes must fail the copy. Base64 stays within the transport, never model arguments/results. Clients must not replay chunks or commit after uncertain delivery; use `status` to reconcile the accepted offset or completed receipt. `commit` returns the existing receipt if already committed. An unavailable/expired status leaves an uncertain commit outcome: inspect the destination before starting another transfer.
+Reads are stateless, not a frozen source handle. On the relay path the client must hash all downloaded bytes against `info` before opening destination staging; changed source bytes must fail the copy. Base64 stays within the transport, never model arguments/results. Clients must not replay chunks or commit after uncertain delivery; use `status` to reconcile the accepted offset or completed receipt. `commit` returns the existing receipt if already committed. An unavailable/expired status leaves an uncertain commit outcome: inspect the destination before starting another transfer.
 
 Staging is private in the target directory, with cleanup journals under `CONCH_JOB_DIR/file-transfers`. After 15 idle minutes, entries and staging expire; cleanup runs once a minute. Startup removes journaled orphan staging. Completed receipts are process-local and do not survive restart. Cleanup failures retain the journal for a later attempt. This is a bounded copy protocol, without cross-restart resume or a power-loss transaction guarantee.
 
