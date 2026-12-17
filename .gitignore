@@ -5,3 +5,9 @@ conch
 /conch-linux-*
 /conch-mcp-linux-*
 .harness/
+
+# Local agent instructions
+AGENTS.md
+agents.md
+CLAUDE.md
+claude.md
